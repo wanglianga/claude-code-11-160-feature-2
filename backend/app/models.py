@@ -306,3 +306,178 @@ class EventLog(Base):
     detail: Mapped[str] = mapped_column(Text, default="")
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+
+# ==================== 台词补录（ADR） ====================
+# 组织方式：系统实现“逐句独立安排”——每句独立指派演员、单独起录，仅录真正要换的句；
+# 组录方案仅在做工对比面板中按同一口径估算展示，不作为可执行流程。
+# 录音以本地文本 + 整数毫秒时长模拟，不接真实音频；不提供任何变速/截词能力。
+
+
+class AdrTask(Base):
+    """台词补录任务：按主任务的实际条次建立对白清单；原画面与原声引用保留。"""
+
+    __tablename__ = "adr_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True)  # ADR-01
+    title: Mapped[str] = mapped_column(String(200))
+    day_id: Mapped[int] = mapped_column(ForeignKey("shoot_days.id"), index=True)  # 源自原条次所在拍摄日
+    take_id: Mapped[int] = mapped_column(ForeignKey("takes.id"), index=True)  # 原条次（原画面/原声引用）
+    scene_id: Mapped[int] = mapped_column(ForeignKey("scenes.id"), index=True)
+    mode: Mapped[str] = mapped_column(String(16), default="per_line")  # 系统唯一实现：per_line 逐句独立安排
+    reason: Mapped[str] = mapped_column(Text, default="")  # 总体补录原因（如施工声盖住两句）
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)  # open / completed
+    prep_seconds: Mapped[int] = mapped_column(Integer, default=10)  # 每次起录准备秒数
+    actor_reports: Mapped[list] = mapped_column(JSON, default=list)  # 演员“报录完”留痕（不等于关场）
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    completion_note: Mapped[str] = mapped_column(Text, default="")
+
+    lines: Mapped[list["AdrLine"]] = relationship(
+        back_populates="task", cascade="all, delete-orphan", order_by="AdrLine.seq"
+    )
+
+
+class AdrLine(Base):
+    """对白清单行：角色、说话顺序、原句、需替换原因、剪辑确认的可用时长区间（整数毫秒）。"""
+
+    __tablename__ = "adr_lines"
+    __table_args__ = (UniqueConstraint("task_id", "seq", name="uq_adr_line_task_seq"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("adr_tasks.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)  # 说话顺序
+    character_id: Mapped[int] = mapped_column(ForeignKey("characters.id"), index=True)
+    original_text: Mapped[str] = mapped_column(Text)  # 原句（保留，不改写）
+    current_text: Mapped[str] = mapped_column(Text)  # 当前目标词（导演批准改词后更新；初始=原句）
+    text_version: Mapped[int] = mapped_column(Integer, default=1)
+    reason: Mapped[str] = mapped_column(Text, default="")  # 需替换原因
+    original_duration_ms: Mapped[int] = mapped_column(Integer, default=10000)  # 原句在原条次中的时长
+    window_min_ms: Mapped[int] = mapped_column(Integer)  # 剪辑确认可用时长区间（整数毫秒）
+    window_max_ms: Mapped[int] = mapped_column(Integer)
+    window_confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    window_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    source_take_id: Mapped[int] = mapped_column(ForeignKey("takes.id"), index=True)  # 原条次引用
+    source_ref: Mapped[str] = mapped_column(String(255), default="")  # 原画面/原声引用（条次内区间）
+    assigned_actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # pending=待导演批准 / approved=获准替换 / withdrawn=明确退出（保留原声）
+    approval_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    approval_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    task: Mapped[AdrTask] = relationship(back_populates="lines")
+    character: Mapped[Character] = relationship()
+    recordings: Mapped[list["AdrRecording"]] = relationship(
+        back_populates="line", cascade="all, delete-orphan", order_by="AdrRecording.id"
+    )
+    selections: Mapped[list["AdrSelection"]] = relationship(
+        back_populates="line", cascade="all, delete-orphan", order_by="AdrSelection.id"
+    )
+
+
+class AdrSession(Base):
+    """起录段：演员一次连续录制（每次起录含准备时间）。段号即“连续录制段号”，由演员提交。"""
+
+    __tablename__ = "adr_sessions"
+    __table_args__ = (UniqueConstraint("task_id", "actor_id", "seg_no", name="uq_adr_session_seg"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("adr_tasks.id"), index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    seg_no: Mapped[int] = mapped_column(Integer)  # 连续录制段号（该演员在该任务内）
+    prep_seconds: Mapped[int] = mapped_column(Integer, default=10)  # 本次起录准备秒数
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class AdrRecording(Base):
+    """录次：演员提交的每句实录（本地文本 + 整数毫秒时长）；录音师核查字句/时长/接词。"""
+
+    __tablename__ = "adr_recordings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("adr_lines.id"), index=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("adr_sessions.id"), index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    take_no: Mapped[int] = mapped_column(Integer, default=1)  # 该句第几录
+    content: Mapped[str] = mapped_column(Text)  # 实录内容（本地文本模拟）
+    duration_ms: Mapped[int] = mapped_column(Integer)  # 整数毫秒时长
+    text_version: Mapped[int] = mapped_column(Integer, default=1)  # 录制时的目标词版本
+    # pending=待核查 / passed=核查通过（获准录次）/ rejected=拒绝重录
+    check_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    checked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    check_note: Mapped[str] = mapped_column(Text, default="")
+    check_words: Mapped[str] = mapped_column(Text, default="")  # 字句核查
+    check_duration: Mapped[str] = mapped_column(Text, default="")  # 时长核查
+    check_join: Mapped[str] = mapped_column(Text, default="")  # 前后接词核查
+    needs_recheck: Mapped[bool] = mapped_column(Boolean, default=False)  # 改词后待选录次需重核
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    line: Mapped[AdrLine] = relationship(back_populates="recordings")
+
+
+class AdrAudition(Base):
+    """完整试听留痕：剪辑师选用某录次前必须完整试听。"""
+
+    __tablename__ = "adr_auditions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recording_id: Mapped[int] = mapped_column(ForeignKey("adr_recordings.id"), index=True)
+    editor_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class AdrSelection(Base):
+    """选用交接：每句正式替换只能有一个当前采用项；被撤换/冲突未生效的候选与当时原因保留可查。"""
+
+    __tablename__ = "adr_selections"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("adr_lines.id"), index=True)
+    recording_id: Mapped[int] = mapped_column(ForeignKey("adr_recordings.id"), index=True)
+    editor_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)  # 选用人
+    reason: Mapped[str] = mapped_column(Text, default="")  # 选用交接说明
+    # current=当前采用 / superseded=被撤换 / conflicted=并发冲突未生效
+    status: Mapped[str] = mapped_column(String(16), default="current", index=True)
+    content_snapshot: Mapped[str] = mapped_column(Text, default="")  # 选用时实录内容快照（改词后比对）
+    needs_recheck: Mapped[bool] = mapped_column(Boolean, default=False)  # 改词后该选用需重核
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    superseded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    supersede_reason: Mapped[str] = mapped_column(Text, default="")
+
+    line: Mapped[AdrLine] = relationship(back_populates="selections")
+
+
+class AdrWindowApproval(Base):
+    """导演批准改画面窗口：时长超窗的合法路线之一（另一条是重录）；系统不做变速/截词。"""
+
+    __tablename__ = "adr_window_approvals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("adr_lines.id"), index=True)
+    director_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    old_min_ms: Mapped[int] = mapped_column(Integer)
+    old_max_ms: Mapped[int] = mapped_column(Integer)
+    new_min_ms: Mapped[int] = mapped_column(Integer)
+    new_max_ms: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class AdrTextApproval(Base):
+    """导演批准改词：只让该句相关待选录次与替换清单选用重核，不影响其他句的已确认内容。"""
+
+    __tablename__ = "adr_text_approvals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("adr_lines.id"), index=True)
+    director_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    old_text: Mapped[str] = mapped_column(Text)
+    new_text: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

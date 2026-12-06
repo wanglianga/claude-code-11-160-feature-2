@@ -1,5 +1,6 @@
 // 统一 API 客户端：token 存 localStorage，401 时清理并通知应用回到登录页。
 import type {
+  AdrDemoReport, AdrLine, AdrRecording, AdrSelection, AdrTask, AdrTaskDetail,
   Board, Change, DemoAccount, DemoReport, ExceptionInfo, Requirement, ScriptBundle,
   SimulationResult, Take, Todos, UserInfo, ReviewBundle, Day,
 } from './types'
@@ -125,6 +126,34 @@ export const api = {
   runDemo: () => request<DemoReport>('POST', '/api/demo/run'),
   reset: () => request<{ ok: boolean; message: string }>('POST', '/api/admin/reset'),
   simulation: () => request<SimulationResult>('GET', '/api/simulation/run'),
+
+  // ---- 台词补录（ADR） ----
+  adrParticipants: () =>
+    request<{ actors: { id: number; username: string; display_name: string }[] }>('GET', '/api/adr/participants'),
+  adrTasks: (dayId?: number | null) => request<AdrTask[]>('GET', `/api/adr/tasks${qs({ day_id: dayId })}`),
+  adrCreateTask: (b: unknown) => request<AdrTaskDetail>('POST', '/api/adr/tasks', b),
+  adrTask: (id: number) => request<AdrTaskDetail>('GET', `/api/adr/tasks/${id}`),
+  adrComplete: (id: number, note: string) => request<AdrTaskDetail>('POST', `/api/adr/tasks/${id}/complete`, { note }),
+  adrReportDone: (id: number, note: string) => request<AdrTaskDetail>('POST', `/api/adr/tasks/${id}/report-done`, { note }),
+  adrConfirmWindow: (lineId: number, b: { window_min_ms: number; window_max_ms: number; note?: string }) =>
+    request<AdrLine>('POST', `/api/adr/lines/${lineId}/window/confirm`, b),
+  adrApprove: (lineId: number, note: string) => request<AdrLine>('POST', `/api/adr/lines/${lineId}/approve`, { note }),
+  adrWithdraw: (lineId: number, reason: string) => request<AdrLine>('POST', `/api/adr/lines/${lineId}/withdraw`, { reason }),
+  adrAssign: (lineId: number, actorId: number) => request<AdrLine>('POST', `/api/adr/lines/${lineId}/assign`, { actor_id: actorId }),
+  adrChangeText: (lineId: number, b: { new_text: string; reason: string }) =>
+    request<AdrLine>('POST', `/api/adr/lines/${lineId}/text`, b),
+  adrChangeWindow: (lineId: number, b: { new_min_ms: number; new_max_ms: number; reason: string }) =>
+    request<AdrLine>('POST', `/api/adr/lines/${lineId}/window/change`, b),
+  adrRecord: (b: { line_id: number; content: string; duration_ms: number; seg_no?: number | null }) =>
+    request<AdrRecording>('POST', '/api/adr/recordings', b),
+  adrCheck: (recId: number, b: { result: 'pass' | 'reject'; note?: string; words_note?: string; duration_note?: string; join_note?: string }) =>
+    request<AdrRecording>('POST', `/api/adr/recordings/${recId}/check`, b),
+  adrAudition: (recId: number) => request<{ ok: boolean }>('POST', `/api/adr/recordings/${recId}/audition`),
+  adrSelect: (lineId: number, b: { recording_id: number; reason: string }) =>
+    request<AdrSelection>('POST', `/api/adr/lines/${lineId}/select`, b),
+  adrSupersede: (selId: number, b: { reason: string; new_recording_id?: number | null }) =>
+    request<AdrLine>('POST', `/api/adr/selections/${selId}/supersede`, b),
+  adrRunDemo: () => request<AdrDemoReport>('POST', '/api/adr/demo/run'),
 }
 
 export function selectedDayId(): number | null {

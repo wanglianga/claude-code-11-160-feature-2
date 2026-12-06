@@ -1,6 +1,6 @@
 // 与后端 app/serializers.py 对应的前端类型（按实际使用字段定义）
 
-export type Role = 'ad' | 'director' | 'script' | 'wardrobe' | 'props'
+export type Role = 'ad' | 'director' | 'script' | 'wardrobe' | 'props' | 'actor' | 'sound' | 'editor'
 
 export interface UserInfo {
   id: number
@@ -423,5 +423,227 @@ export interface SimulationResult {
     confirm_event_ratio: number
     wait_reduction_minutes: number
     headline: string
+  }
+}
+
+// ==================== 台词补录（ADR） ====================
+
+export type AdrApproval = 'pending' | 'approved' | 'withdrawn'
+export type AdrStage =
+  | 'pending_approval' | 'withdrawn' | 'to_record' | 'checking'
+  | 'to_select' | 'selected' | 'recheck'
+
+export interface AdrRecording {
+  id: number
+  line_id: number
+  session_id: number
+  seg_no: number | null
+  actor_id: number
+  actor_name: string
+  take_no: number
+  content: string
+  duration_ms: number
+  text_version: number
+  check_status: 'pending' | 'passed' | 'rejected' | string
+  checked_by_name: string | null
+  checked_at: string | null
+  check_note: string
+  check_words: string
+  check_duration: string
+  check_join: string
+  needs_recheck: boolean
+  audition_count: number
+  auditioned_by_me: boolean
+  created_at: string
+}
+
+export interface AdrSelection {
+  id: number
+  line_id: number
+  recording_id: number
+  editor_id: number
+  editor_name: string
+  reason: string
+  status: 'current' | 'superseded' | 'conflicted' | string
+  content_snapshot: string
+  needs_recheck: boolean
+  created_at: string
+  superseded_by_name: string | null
+  superseded_at: string | null
+  supersede_reason: string
+  recording_brief: {
+    take_no: number | null
+    duration_ms: number | null
+    seg_no: number | null
+    actor_name: string | null
+    check_status: string | null
+  }
+}
+
+export interface AdrLine {
+  id: number
+  task_id: number
+  seq: number
+  character_id: number
+  character_name: string | null
+  character_code: string | null
+  original_text: string
+  current_text: string
+  text_version: number
+  reason: string
+  original_duration_ms: number
+  window_min_ms: number
+  window_max_ms: number
+  window_confirmed: boolean
+  window_confirmed_by_name: string | null
+  window_confirmed_at: string | null
+  source_take_id: number
+  source_take_code: string | null
+  source_shot_code: string | null
+  source_scene_code: string | null
+  source_ref: string
+  assigned_actor_id: number | null
+  assigned_actor_name: string | null
+  approval_status: AdrApproval
+  approved_by_name: string | null
+  approved_at: string | null
+  approval_note: string
+  stage: AdrStage
+  join_prev: string | null
+  join_next: string | null
+  recordings: AdrRecording[]
+  current_selection: AdrSelection | null
+  created_at: string
+}
+
+export interface AdrProgress {
+  lines: number
+  approved: number
+  withdrawn: number
+  pending: number
+  selected: number
+  recheck: number
+  recordings: number
+  sessions: number
+  actors: number
+}
+
+export interface AdrOrgPlan {
+  name: string
+  starts: number
+  record_seconds: number
+  occupation_seconds: number
+  lines_recorded: number
+  characters_needed: string[]
+  note: string
+}
+
+export interface AdrPanel {
+  prep_seconds: number
+  planned: { per_line: AdrOrgPlan; group: AdrOrgPlan }
+  actual: {
+    starts: number
+    recordings: number
+    recorded_lines: number
+    actors: string[]
+    occupation_seconds: number
+  }
+}
+
+export interface AdrReplacementEntry {
+  line_id: number
+  seq: number
+  character_name: string | null
+  current_text: string
+  window_min_ms: number
+  window_max_ms: number
+  effective: boolean
+  selection: AdrSelection
+  recording: AdrRecording | null
+  trace: {
+    source_take_id: number
+    source_take_code: string | null
+    source_shot_code: string | null
+    source_scene_code: string | null
+    source_ref: string
+  }
+}
+
+export interface AdrWindowApproval {
+  id: number
+  line_id: number
+  line_seq: number | null
+  director_name: string | null
+  old_min_ms: number
+  old_max_ms: number
+  new_min_ms: number
+  new_max_ms: number
+  reason: string
+  created_at: string
+}
+
+export interface AdrTextApproval {
+  id: number
+  line_id: number
+  line_seq: number | null
+  director_name: string | null
+  old_text: string
+  new_text: string
+  reason: string
+  created_at: string
+}
+
+export interface AdrActorReport {
+  actor_id: number
+  actor_name: string
+  note: string
+  at: string
+}
+
+export interface AdrTask {
+  id: number
+  code: string
+  title: string
+  day_id: number
+  take_id: number
+  take_code: string | null
+  shot_code: string | null
+  scene_id: number
+  scene_code: string | null
+  scene_title: string | null
+  mode: string
+  reason: string
+  status: 'open' | 'completed' | string
+  prep_seconds: number
+  actor_reports: AdrActorReport[]
+  created_by_name: string | null
+  created_at: string
+  completed_at: string | null
+  completion_note: string
+  progress: AdrProgress
+  completion_missing: { line_id: number; seq: number; reason: string }[]
+}
+
+export interface AdrTaskDetail extends AdrTask {
+  lines: AdrLine[]
+  panel: AdrPanel
+  replacement_list: AdrReplacementEntry[]
+  selections_history: AdrSelection[]
+  window_approvals: AdrWindowApproval[]
+  text_approvals: AdrTextApproval[]
+}
+
+export interface AdrDemoReport {
+  title: string
+  day: Day
+  all_checkpoints_passed: boolean
+  checkpoints: Checkpoint[]
+  final: {
+    tasks: AdrTask[]
+    replacement_list: AdrReplacementEntry[]
+    panel: AdrPanel
+    selections_history: AdrSelection[]
+    window_approvals: AdrWindowApproval[]
+    text_approvals: AdrTextApproval[]
   }
 }

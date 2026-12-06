@@ -11,6 +11,7 @@ const NAV = [
   { to: '/takes', label: '场记条次', icon: '🎞️' },
   { to: '/exceptions', label: '例外审批', icon: '🛟' },
   { to: '/review', label: '故事顺序回看', icon: '🔗' },
+  { to: '/adr', label: '台词补录', icon: '🎙️' },
   { to: '/simulation', label: '复核协议模拟', icon: '📊' },
 ]
 

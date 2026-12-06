@@ -386,3 +386,27 @@ textarea.input { resize: vertical; min-height: 72px; line-height: 1.6; }
   .ref-img { width: 100%; height: 160px; }
   .shot-pick { width: 100%; }
 }
+
+/* ============ 台词补录（ADR） ============ */
+.adr-task-item {
+  display: block; width: 100%; text-align: left; background: #faf8f1;
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  margin-bottom: 8px; cursor: pointer; font: inherit; color: inherit;
+}
+.adr-task-item:hover { border-color: var(--amber); }
+.adr-task-item.active { border-color: var(--amber); background: #fff8ea; box-shadow: 0 0 0 2px rgba(224,169,62,.18); }
+.org-card { background: #faf8f1; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.adr-line { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: #fff; }
+.adr-line-muted { background: #f6f4ec; opacity: .88; }
+.adr-line-draft { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 12px; margin-bottom: 12px; background: #fdfcf7; }
+.join-hints { background: #f2f6fb; border: 1px solid #d8e3f2; border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+.record-form { background: #f7f3e8; border: 1px solid #e8dcb9; border-radius: 10px; padding: 12px; }
+.replace-entry { border: 1px solid var(--line); border-left: 4px solid var(--green); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; background: #fdfefb; }
+.trace-chain { font-size: 12px; color: var(--muted); background: #f6f4ec; border-radius: 8px; padding: 6px 10px; }
+.row-recheck { background: #fdf1ef; }
+.audition-box { background: #faf8f1; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.play-bar { height: 12px; border-radius: 999px; background: #e8e2cf; overflow: hidden; }
+.play-bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, #e8b45a, #d69a35); border-radius: 999px; }
+.play-bar-fill.playing { animation: adr-play linear forwards; }
+.play-bar-fill.done { width: 100%; animation: none; background: linear-gradient(90deg, #5bb98c, #2e7d5b); }
+@keyframes adr-play { from { width: 0; } to { width: 100%; } }

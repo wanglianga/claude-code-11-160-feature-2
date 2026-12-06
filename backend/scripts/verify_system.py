@@ -62,7 +62,7 @@ def main() -> int:
         ok("健康检查", r.status_code == 200 and r.json()["ok"], r.text[:120])
 
         acc = client.get("/api/auth/demo-accounts").json()["accounts"]
-        ok("演示账号清单 6 个", len(acc) == 6, f"{[a['username'] for a in acc]}")
+        ok("演示账号清单 11 个（含补录角色）", len(acc) == 11, f"{[a['username'] for a in acc]}")
 
         # 登录
         headers = {}
@@ -175,6 +175,84 @@ def main() -> int:
                               "reason": "试图把例外开到别的场次要求上的测试理由"})
         ok("镜头与要求不同场次不能建例外 422", r.status_code == 422, str(r.status_code))
 
+        # ---------- 台词补录（ADR） ----------
+        print("\n--- 台词补录（ADR）规定场景演示 /api/adr/demo/run ---")
+        r = client.post("/api/adr/demo/run", headers=headers["ad"])
+        ok("补录演示接口 200", r.status_code == 200, r.text[:300])
+        adr_report = r.json()
+        for cp in adr_report["checkpoints"]:
+            ok(f"[{cp['beat']}] {cp['title']}", cp["passed"],
+               f"期望:{cp['expectation']} | 实际:{cp['actual']}")
+        ok("补录演示全部核对点通过", adr_report["all_checkpoints_passed"],
+           f"{sum(1 for c in adr_report['checkpoints'] if c['passed'])}/{len(adr_report['checkpoints'])}")
+
+        adr_final = adr_report["final"]
+        task1 = adr_final["tasks"][0]
+        ok("任务一已完成核验关闭", task1["status"] == "completed", task1["code"])
+        ok("任务二（同演员两角色）独立进行中", adr_final["tasks"][1]["status"] == "open",
+           adr_final["tasks"][1]["code"])
+        ok("正式替换清单仅含获准句（第1/3句）",
+           sorted(e["seq"] for e in adr_final["replacement_list"]) == [1, 3],
+           str([(e["seq"], e["character_name"]) for e in adr_final["replacement_list"]]))
+        panel = adr_final["panel"]
+        ok("组织对比：逐句 40s/2 起录 vs 组录 50s/1 起录",
+           panel["planned"]["per_line"]["occupation_seconds"] == 40
+           and panel["planned"]["per_line"]["starts"] == 2
+           and panel["planned"]["group"]["occupation_seconds"] == 50
+           and panel["planned"]["group"]["starts"] == 1,
+           f"per_line={panel['planned']['per_line']['occupation_seconds']}s "
+           f"group={panel['planned']['group']['occupation_seconds']}s")
+        ok("实际统计来自真实录次（4 起录/2 句/1 演员苏晚）",
+           panel["actual"]["starts"] == 4 and panel["actual"]["recorded_lines"] == 2
+           and panel["actual"]["actors"] == ["苏晚"], str(panel["actual"]))
+        ok("改画面窗口批准留痕（9000–10000 → 9000–11500）",
+           len(adr_final["window_approvals"]) == 1
+           and adr_final["window_approvals"][0]["new_max_ms"] == 11500)
+        ok("改词批准留痕（旧词→新词）", len(adr_final["text_approvals"]) == 1)
+        hist_status = {s["status"] for s in adr_final["selections_history"]}
+        ok("选用历史含 current/superseded/conflicted 三类留痕",
+           {"current", "superseded", "conflicted"} <= hist_status, str(hist_status))
+
+        # 任务详情与回查链
+        detail = client.get(f"/api/adr/tasks/{task1['id']}", headers=headers["editor1"]).json()
+        ok("对白清单 4 句、B 两句明确退出保留原声",
+           len(detail["lines"]) == 4
+           and {l["seq"] for l in detail["lines"] if l["approval_status"] == "withdrawn"} == {2, 4})
+        repl_entries = client.get(f"/api/adr/tasks/{task1['id']}/replacement-list",
+                                  headers=headers["editor1"]).json()["entries"]
+        ok("替换清单接口仅含获准句（不扩大到未批准台词）",
+           {e["seq"] for e in repl_entries} == {1, 3})
+        sel_id = repl_entries[0]["selection"]["id"]
+        trace = client.get(f"/api/adr/selections/{sel_id}/trace", headers=headers["editor1"]).json()
+        ok("回查链完整：选用→录次→对白→原条次",
+           trace["source_take"]["code"] == "S03-PRE-01-T1"
+           and trace["recording"]["id"] == trace["selection"]["recording_id"]
+           and trace["line"]["id"] == trace["selection"]["line_id"],
+           trace["source_take"]["code"])
+
+        # ADR 角色权限与校验
+        r = client.post("/api/adr/tasks", headers=headers["actor1"],
+                        json={"take_id": 1, "title": "演员越权建任务", "lines": []})
+        ok("演员不能建补录任务 403", r.status_code == 403, str(r.status_code))
+        line1 = next(l for l in detail["lines"] if l["seq"] == 1)
+        r = client.post(f"/api/adr/lines/{line1['id']}/approve", headers=headers["sound"],
+                        json={"note": "录音师越权批准"})
+        ok("录音师不能批准替换范围 403", r.status_code == 403)
+        r = client.post(f"/api/adr/lines/{line1['id']}/window/change", headers=headers["editor1"],
+                        json={"new_min_ms": 9000, "new_max_ms": 12000,
+                              "reason": "剪辑师试图自行改画面窗口的测试理由"})
+        ok("剪辑师不能批准改画面窗口 403", r.status_code == 403)
+        r = client.post("/api/adr/recordings", headers=headers["actor2"],
+                        json={"line_id": line1["id"], "content": "x", "duration_ms": 9800.5})
+        ok("非整数毫秒时长被拒 422", r.status_code == 422, str(r.status_code))
+        r = client.post("/api/adr/recordings", headers=headers["actor2"],
+                        json={"line_id": line1["id"], "content": line1["current_text"],
+                              "duration_ms": 9800})
+        ok("已完成任务不能再上传实录 409", r.status_code == 409, str(r.status_code))
+        r = client.post(f"/api/adr/tasks/{task1['id']}/complete", headers=headers["actor1"],
+                        json={"note": "演员试图关场"})
+        ok("演员不能执行完成核验 403", r.status_code == 403)
+
         # 前端静态资源（dist 尚未构建时后端给 hint；图片由 vite/public 或 dist 提供）
         r = client.get("/images/cup-intact-right.svg")
         ok("SVG 示意图可经静态目录访问（若已构建）或 404（未构建）",
@@ -189,6 +267,10 @@ def main() -> int:
            f"take_count={board2['stats']['take_count']}")
         ok("重新进入后待复核条次仍在", board2["stats"]["pending_review_count"] >= 1)
         ok("当前活动拍摄日仍为 D1", board2["day"]["date"] == "2026-12-06", board2["day"]["label"][:40])
+        adr_tasks = client2.get("/api/adr/tasks", headers=h_ad).json()
+        ok("重新进入后补录任务仍在（ADR-01 已完成 / ADR-02 进行中）",
+           len(adr_tasks) == 2 and {t["status"] for t in adr_tasks} == {"completed", "open"},
+           str([(t["code"], t["status"]) for t in adr_tasks]))
 
         # ---------- 未停机语义 + 重置 ----------
         print("\n--- 未停机条次语义与重置 ---")

@@ -59,6 +59,9 @@ export const ROLE_LABEL: Record<string, string> = {
   script: '场记',
   wardrobe: '服装造型',
   props: '道具',
+  actor: '演员',
+  sound: '录音师',
+  editor: '剪辑师',
 }
 
 export const CATEGORY_LABEL: Record<string, string> = {
@@ -89,6 +92,22 @@ export const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
   connected: { label: '可衔接', cls: 'ok' },
   review: { label: '待复核衔接', cls: 'warn' },
   missing: { label: '尚无可用条', cls: 'bad' },
+  // ---- 台词补录（ADR） ----
+  pending_approval: { label: '待导演批准', cls: 'muted' },
+  approved: { label: '获准替换', cls: 'blue' },
+  withdrawn: { label: '明确退出·保留原声', cls: 'muted' },
+  to_record: { label: '待录制', cls: 'warn' },
+  checking: { label: '待核查', cls: 'warn' },
+  to_select: { label: '待选用', cls: 'blue' },
+  selected: { label: '已选用', cls: 'ok' },
+  recheck: { label: '改词后需重核', cls: 'bad' },
+  passed: { label: '核查通过', cls: 'ok' },
+  rejected: { label: '拒绝重录', cls: 'bad' },
+  current: { label: '当前采用', cls: 'ok' },
+  superseded: { label: '已被撤换', cls: 'muted' },
+  conflicted: { label: '冲突未生效', cls: 'bad' },
+  open: { label: '进行中', cls: 'blue' },
+  completed: { label: '已完成核验', cls: 'ok' },
 }
 
 export function statusPill(key: string): { label: string; cls: string } {

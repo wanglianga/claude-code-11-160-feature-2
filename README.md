@@ -1,12 +1,16 @@
 # 灯下碎杯 · 片场连续性工作系统
 
-> 为导演助理、场记、服装/道具人员打造的片场连续性协作系统。
+> 为导演助理、场记、服装/道具人员打造的片场连续性协作系统，**二期新增台词补录（ADR）办理**。
 > 浏览器端 **React 18 + TypeScript + Vite**，后端 **FastAPI + SQLAlchemy + SQLite**，
-> 附原创虚构剧本《灯下碎杯》与 8 张自制 SVG 示意图片，支持本地多账号操作，**不接摄影机**。
+> 附原创虚构剧本《灯下碎杯》与 8 张自制 SVG 示意图片，支持本地多账号操作，**不接摄影机、不接真实音频**。
 
 核心命题：一场戏的反打明天才拍——杯子换了只手、外套少了一颗扣子，**不能因为镜头编号相同就认定接得上**。
 系统把“剧情故事顺序”与“拍摄日期/实际开拍顺序”彻底分开，按 **场次 × 剧情状态 × 实物资产** 管理连续性要求，
 用“部门确认绑定 + 变化传播失效 + 开拍许可求值 + 独立条次留痕 + 有限例外精确授权”保证：**每次开拍前，所有必需项都有当前确认**。
+
+二期命题：可用画面里的两句台词被施工声盖住，后期需要演员补录，**但不能把演员后来整场重念的声音都替进成片**。
+系统按主任务的实际条次建立对白清单，导演批准替换范围，演员逐句补录（本地文本 + 整数毫秒时长模拟），
+录音师核查字句/时长/接词，剪辑师完整试听后选用交接——**录得满意 ≠ 已替入，替换清单不能扩大到未批准台词**。
 
 ---
 
@@ -27,7 +31,7 @@ docker compose up --build
 - 健康检查：<http://localhost:8000/api/health>
 
 SQLite 数据保存在 Compose 卷 `continuity-data`（容器内 `/app/data/continuity.db`），
-首次启动自动建表并播种虚构剧本、1 个拍摄日、6 个演示账号。停止/重启容器数据不丢；
+首次启动自动建表并播种虚构剧本、1 个拍摄日、11 个演示账号。停止/重启容器数据不丢；
 想回到初始剧本，用页面右上角/总览页的「↺ 重置为初始剧本」，或调用 `POST /api/admin/reset`（保留账号与登录态）。
 
 > 若本机没有 Docker，可使用下面的本地开发方式（本任务交付环境已用预装运行时完整验证）。
@@ -75,15 +79,21 @@ cd ../backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 | 账号 | 姓名 | 角色 | 主要权限与职责 |
 | --- | --- | --- | --- |
-| `ad` | 林溪 | 导演助理 | 编场/编剧情状态/编镜头/维护连续性要求；可代各部门提交确认；重置与一键演示 |
-| `director` | 陈默 | 导演 | 批准**限定 镜头×要求**、带具体理由的连续性例外；撤销例外；复核条次 |
+| `ad` | 林溪 | 导演助理 | 编场/编剧情状态/编镜头/维护连续性要求；可代各部门提交确认；建补录任务、指派演员；重置与一键演示 |
+| `director` | 陈默 | 导演 | 批准连续性例外；批准补录替换范围/明确退出、改词、改画面窗口；撤换选用 |
 | `script` | 夏小场 | 场记 | 开机/停机、记录实际表演/可用范围/偏差、补现场说明、条次复核 |
 | `wardrobe` | 阿绣 | 服装造型 | 衣装与角色造型状态（伤妆/纱布/纽扣）逐项确认、登记变化 |
 | `props1` | 老周 | 道具组长 | 道具逐项确认、登记变化（演示中与 props2 给出相反确认） |
 | `props2` | 小吴 | 道具员 | 道具确认（演示漏报信封移动、与组长相反确认） |
+| `actor1` | 周奕 | 演员 | 饰 周远；按指派逐句提交补录实录（演示“未接任务却上传”被拒） |
+| `actor2` | 苏晚 | 演员 | 饰 林岚、阿梅**两角**（同演员两角色演示）；提交实录、报录完 |
+| `sound` | 老贺 | 录音师 | 核查每句实录的字句、时长与前后接词；通过或拒绝重录 |
+| `editor1` | 祁一 | 剪辑师 | 确认可用时长区间、完整试听、选用交接、完成核验 |
+| `editor2` | 祁二 | 剪辑师 | 与祁一并行选用同一句（冲突演示：只能有一个当前采用项） |
 
 权限在后端强制：例如道具账号不能编场（403）、不能批准例外（403）；
-确认接口只接受 `ad` 或该要求 `owner_dept` 对应角色；开机/停机仅 `script`/`ad`。
+确认接口只接受 `ad` 或该要求 `owner_dept` 对应角色；开机/停机仅 `script`/`ad`；
+补录侧：建任务/指派仅 `ad`，批准范围/改词/改画面窗口/撤换仅 `director`，窗口确认/试听/选用/完成核验仅 `editor`（完成核验也允许 `ad`），核查仅 `sound`，提交实录仅 `actor` 且必须是该句被指派的演员。
 
 ---
 
@@ -112,6 +122,14 @@ cd ../backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 | 按故事顺序回看哪些条次能衔接 | `/review` 故事状态时间线（connected/review/missing）+ 实际拍摄顺序 |
 | 演示六个指定场景并核对当前布置、开拍许可、待复核条次、部门待办 | 总览页「🎯 一键运行规定演示」→ 18 个核对点报告 + 最终许可表/待复核/待办/衔接汇总 |
 | 保存后重新进入能继续本拍摄日；未停机条次不自动算成功 | SQLite 持久化 + 顶部拍摄日切换；看板 `recording_take` 常驻警示；未停机不能开第二条/不能关闭拍摄日 |
+| **二期：台词补录** 按实际条次建对白清单（角色/顺序/原句/原因/剪辑确认窗口/原声引用保留） | `AdrTask`/`AdrLine` 锚定 `Take`；`source_ref` 原画面/原声引用；`/adr` 页 |
+| 导演批准替换范围；替换清单不能扩大到未批准台词 | `AdrLine.approval_status`（approved/withdrawn）；选用/录制接口对未批准句 422/409 |
+| 本地文本+整数毫秒模拟录音；演员提交实录内容/时长/连续录制段号 | `AdrRecording(content, duration_ms)` + `AdrSession(seg_no)`；非整数毫秒 422 |
+| 录音师核查字句/时长/接词；超窗须导演批准改画面窗口或重录，禁变速截词 | `check_recording` 硬规则（字句比对当前目标词、时长比对窗口）；`AdrWindowApproval` 留痕 |
+| 剪辑师完整试听后选用；每句只能一个当前采用项，冲突与撤换留痕可查 | `AdrAudition` 前置；`AdrSelection`（current/superseded/conflicted） |
+| 实现一种补录组织（逐句），含单句指定替换/完整试听/拒绝重录/选用交接；组录仅对照估算 | `mode="per_line"`；组织做工对比面板（40s vs 50s）+ 实际统计不预填 |
+| 改词只让相关待选及替换清单重核，不丢已确认 B 原声 | `change_text` 作用域限本句：`needs_recheck` 仅标本句录次与选用 |
+| 演示：同演员两角色/未接任务上传/只录一半/撤换/两剪辑师冲突/完成核验 | `POST /api/adr/demo/run` → 23 个核对点报告（ADR-01 完成、ADR-02 同演员两角色） |
 
 ---
 
@@ -150,7 +168,54 @@ cd ../backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 ---
 
-## 六、一键演示脚本（页面操作路径）
+## 六、台词补录（ADR）办理（二期）
+
+场景设定：S03-PRE-01-T1 可用画面中林岚两句台词被场外施工声盖住，需演员补录；
+A/B/A/B 四句原声各 10 秒，**仅 A（林岚）两句获准替换**，B（周远）两句原声可用、明确退出保留原声。
+
+### 流程（全部后端强制）
+
+1. **建清单**：导演助理按主任务的**实际条次**建立补录任务与对白清单——每句含角色、说话顺序、原句、
+   需替换原因、剪辑确认的可用时长区间（整数毫秒）与原画面/原声引用（条次内区间），原条次引用保留。
+2. **确认窗口**：剪辑师逐句确认可用时长区间后，导演才能**批准替换范围**；不需要替换的句由导演
+   **明确退出**（保留原声，不再安排录制）。
+3. **逐句补录**：助理把每句独立指派给所需演员（角色 ≠ 演员，同一演员可分饰两角）。
+   演员提交每句**实录内容、整数毫秒时长、连续录制段号**（本地文本模拟，不接真实音频）；
+   未接任务的演员上传直接 403。
+4. **录音师核查**：逐录次核查字句（须与当前目标词一致）、时长（须在窗口内）、前后接词（按上下句提示复建）。
+   超窗录次**不能核查通过**——只能导演批准改画面窗口或重录，系统不提供任何变速/截词能力。
+5. **剪辑师选用**：选用前必须本人**完整试听**（留痕）；每句正式替换**只能有一个当前采用项**——
+   两剪辑师同时选不同录次时第二个 409 并落库 `conflicted`（当时原因可查）；
+   导演可**撤换**选用（旧选用与撤换原因保留可查）。
+6. **改词**：导演批准改词后，只让**本句**相关待选录次与替换清单选用标 `需重核`，
+   其他句（含 B 已确认原声、A 另一句选用）不受影响。
+7. **完成核验**：任务完成须核**获准句都已有有效选用或明确退出**；演员点“报录完”仅留痕，
+   不会一键关整场；完成后任务锁定。
+
+### 补录组织（实现一种 + 对照估算）
+
+系统实现**逐句独立安排**：每句单独起录（准备 10s/次），仅录真正要换的句，少占其他演员时间；
+接词靠前后句提示复建。组录方案只在「组织做工对比」面板按同一口径估算展示，不作为可执行流程，
+因此不存在“整组录音自动覆盖整组原声”的路径——正式替换清单永远逐句形成。
+
+| 口径（A/B/A/B 四句、原各 10s、仅 A 两句需替换） | 逐句（本系统实现） | 组录（对照，不执行） |
+| --- | --- | --- |
+| 起录次数 | 2（每句一次） | 1 |
+| 工作占用 | 2×(10+10)=**40s** | 10+4×10=**50s** |
+| 实录句数 | 2（仅获准句） | 4（多录 2 句不需替换的对手台词） |
+| 需到场 | 仅 A 的演员 | 两演员共同在场 |
+
+补录页同时展示**实际发生**（起录次数、实际录入句数、参与演员、占用估算）——全部来自真实录次统计，不预填结果。
+
+### 页面与入口
+
+- `/adr` 台词补录页：任务列表与新建（`ad`）、对白清单（窗口确认/批准/退出/指派/录次/核查/试听/选用/撤换/改词/改窗）、
+  组织做工对比、正式替换清单（含回查链：选用→录次→对白→原条次）、选用历史（当前/被撤换/冲突未生效均可查）。
+- `/adr` 页顶部「🎯 一键运行补录演示」：先跑拍摄日主演示得到真实条次，再编排补录全流程（23 个核对点报告）。
+
+---
+
+## 七、一键演示脚本（页面操作路径）
 
 登录 `ad / 123456` → 总览页点击 **「🎯 一键运行规定演示」**（会重置业务数据并在真实服务层编排，约 1–2 秒）。
 报告包含 18 个核对点，覆盖题目全部指定场景：
@@ -171,9 +236,27 @@ cd ../backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 也可以不用一键演示：用六个账号分别登录，在 `/board` 手工逐项确认、登记变化、在 `/takes` 开停机，完整走一遍协议。
 
+### 补录（ADR）一键演示
+
+登录任意账号 → `/adr` 页点击 **「🎯 一键运行补录演示」**（先重置并运行拍摄日主演示，再编排补录全流程）。
+报告 23 个核对点覆盖题目全部指定场景：
+
+1. **建清单**：按 S03-PRE-01-T1 建 4 句对白清单（A/B/A/B），原画面/原声引用保留。
+2. **批准范围**：导演批准 A 两句、明确退出 B 两句；替换清单为空且不扩大。
+3. **组织对比**：逐句 40s/2 起录 vs 组录 50s/1 起录；实际区开录前为 0（不预填）。
+4. **越权拦截**：周奕上传林岚句 403；已退出句不能录 422、不能指派 409。
+5. **只录一半**：苏晚只录 1/2 句并报录完 → 完成核验 409，任务仍 open。
+6. **试听前置 + 两剪辑师冲突**：未试听选用 422；祁一选 R1 后祁二选 R2 → 409 落库 conflicted。
+7. **导演撤换**：R1 选用被撤换为 R2，历史 3 条（当前/被撤换/冲突）均可查。
+8. **改词重核**：L3 改词批准后，仅 L3 旧词录次与选用标需重核；L1 选用、L2/L4 退出状态不变。
+9. **超窗**：新词实录 11000ms 超 9000–10000ms 窗口不能通过；导演批准改窗 9000–11500ms 后重核通过。
+10. **完成核验**：获准句均有有效选用、B 两句明确退出 → 任务完成；完成后上传 409。
+11. **同演员两角色**：ADR-02 中苏晚同时饰林岚与阿梅两句并分别录制。
+12. **回查链**：替换清单条目可回查 选用→录次→对白→原条次（S03-PRE-01-T1）。
+
 ---
 
-## 七、API 概览（FastAPI 自动 OpenAPI）
+## 八、API 概览（FastAPI 自动 OpenAPI）
 
 服务启动后访问 <http://localhost:8000/docs> 查看可交互 Swagger UI。主要端点：
 
@@ -182,34 +265,44 @@ cd ../backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 - 协作：`GET /api/board`、`GET /api/todos`、`GET /api/review`
 - 确认/变化/例外：`POST /api/confirmations`、`GET/POST /api/changes`、`GET/POST /api/exceptions`、`POST /api/exceptions/{id}/revoke`
 - 条次：`GET /api/takes`、`POST /api/takes/shots/{shot_id}/start`、`POST /api/takes/{id}/stop|notes|review`
-- 演示与模拟：`POST /api/demo/run`、`POST /api/admin/reset`、`GET /api/simulation/run`
+- 台词补录：`GET/POST /api/adr/tasks`、`GET /api/adr/tasks/{id}`、`POST /api/adr/tasks/{id}/complete|report-done`、
+  `GET /api/adr/tasks/{id}/replacement-list`、`POST /api/adr/lines/{id}/window/confirm|approve|withdraw|assign|text|select`、
+  `POST /api/adr/lines/{id}/window/change`、`POST /api/adr/recordings`、`POST /api/adr/recordings/{id}/check|audition`、
+  `POST /api/adr/selections/{id}/supersede`、`GET /api/adr/selections/{id}/trace`、`GET /api/adr/participants`
+- 演示与模拟：`POST /api/demo/run`、`POST /api/adr/demo/run`、`POST /api/admin/reset`、`GET /api/simulation/run`
 
 除登录与健康检查外，所有 `/api/*` 均需 `Authorization: Bearer <token>`。
 
 ---
 
-## 八、实际执行过的验证（本环境）
+## 九、实际执行过的验证（本环境）
 
 以下验证均在交付前于当前容器实际运行通过（运行时为预装 Python 3.12.10 / Node 22.14.0）：
 
 1. **后端端到端脚本** `backend/scripts/verify_system.py`（使用 FastAPI TestClient + 临时 SQLite，自动播种）：
-   - 6 个账号登录、错误密码 401、无 token 401；
+   - 11 个账号登录、错误密码 401、无 token 401；
    - `POST /api/demo/run` 的 **18/18 核对点全部通过**（含 240/20 协议计数、冲突、漏报传播、补拍不覆盖、例外改场失效）；
+   - `POST /api/adr/demo/run` 的 **23/23 核对点全部通过**（对白清单、批准范围、40s/50s 组织对比、
+     未接任务上传 403、只录一半报录完不关场、试听前置、两剪辑师冲突唯一采用、导演撤换、
+     改词只重核相关句、11s 超窗须批准改窗、完成核验、同演员两角色、回查链）；
    - 模拟引擎断言 `full=240 / reuse=20 / reused=220`、20 行台账、4 次变化；
-   - 角色权限（道具不能编场/批例外 403、短理由例外 422、跨场次例外 422）；
-   - 新客户端重开同一 SQLite 验证持久化；
+   - 角色权限（道具不能编场/批例外 403、短理由例外 422、跨场次例外 422；
+     演员不能建补录任务 403、录音师不能批准范围 403、剪辑师不能改画面窗口 403、演员不能完成核验 403）；
+   - 补录校验（非整数毫秒时长 422、已完成任务再上传 409、替换清单仅含获准句、回查链完整）；
+   - 新客户端重开同一 SQLite 验证持久化（条次、待复核、补录任务状态均在）；
    - 重置后验证：无确认开机被 409 拦截 → 逐项确认后开机 200 → 未停机时不能开第二条（409）、不能关闭拍摄日（409）→ 停机后记录不可覆盖（409）→ 可关闭拍摄日。
-   - 结果：**PASS=67 FAIL=0**。复跑：`cd backend && .venv/bin/python scripts/verify_system.py`。
+   - 结果：**PASS=115 FAIL=0**。复跑：`cd backend && .venv/bin/python scripts/verify_system.py`。
 2. **前端构建**：`cd frontend && npm run build`（`tsc --noEmit` 严格类型检查 + Vite 构建）成功，产物含 `dist/index.html`、hashed JS/CSS 与全部 8 张 `dist/images/*.svg`。
-3. **真实 HTTP 联调**：启动 `uvicorn app.main:app`（单端口托管 dist）后 curl 验证 `/api/health` 200、`/` 200 `text/html`、`/images/poster.svg` 200 `image/svg+xml`、`/docs` 200；
-   并以 HTTP 调用登录 + `/api/demo/run`（18/18 通过）+ `/api/board`（前端所需评估结构为纯字典）+ `/api/simulation/run` + 构建 JS 资源 200。
+3. **真实 HTTP 联调**：启动 `uvicorn app.main:app`（单端口托管 dist）后 curl 验证 `/api/health` 200、`/` 200 `text/html`、`/images/poster.svg` 200 `image/svg+xml`、`/docs` 200、构建 JS 资源 200；
+   并以 HTTP 调用登录（含 actor2 等新账号）+ `/api/demo/run`（18/18）+ `/api/adr/demo/run`（23/23）+
+   `/api/adr/tasks`（任务一 completed / 任务二 open，进度统计正确）+ `/api/board` + `/api/simulation/run`。
 
 > 说明：当前交付环境未提供 Docker CLI 与浏览器，因此 Docker 镜像未在本环境实际构建、未做浏览器自动化点击；
 > Dockerfile/Compose 按标准多阶段与官方基础镜像编写，前端已通过类型检查与生产构建、后端已通过完整 HTTP/TestClient 验证。
 
 ---
 
-## 九、目录结构
+## 十、目录结构
 
 ```
 /workspace/160
@@ -220,31 +313,35 @@ cd ../backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ├── backend/
 │   ├── requirements.txt
 │   ├── data/                 # 运行时 SQLite（自动创建；verify.db 为验证脚本临时库）
-│   ├── scripts/verify_system.py   # 67 项端到端验证
+│   ├── scripts/verify_system.py   # 115 项端到端验证
 │   └── app/
 │       ├── main.py           # FastAPI 入口、CORS、启动播种、静态托管、/docs
 │       ├── config.py / db.py / security.py / deps.py
-│       ├── models.py         # 全部 ORM 模型
+│       ├── models.py         # 全部 ORM 模型（连续性 + 台词补录）
 │       ├── schemas 由序列化器承担：serializers.py
 │       ├── continuity.py    # 协议引擎：状态求值/变化传播/许可/回看聚合原语
 │       ├── services.py      # 业务操作（确认/变化/开停机/复核/例外/改场），路由与演示共用
+│       ├── adr_service.py   # 台词补录业务（清单/批准/录次/核查/试听/选用/撤换/改词/改窗/完成核验）
 │       ├── views.py         # board/todos/review 聚合
 │       ├── simulation.py    # 12×20 协议量化模拟（含断言）
-│       ├── seed.py          # 《灯下碎杯》剧本、账号、资产、36 要求、12 镜头、拍摄日
+│       ├── seed.py          # 《灯下碎杯》剧本、11 账号、资产、36 要求、12 镜头、拍摄日
 │       ├── demo.py          # 一键规定演示编排（18 核对点报告）
-│       └── routers/         # auth / meta / board / takes / demo
+│       ├── adr_demo.py      # 台词补录规定演示编排（23 核对点报告）
+│       └── routers/         # auth / meta / board / takes / demo / adr
 └── frontend/
     ├── package.json / vite.config.ts / tsconfig.json / index.html
     ├── public/images/*.svg   # 8 张虚构剧本示意图
     └── src/
         ├── main.tsx / App.tsx / api.ts / types.ts / auth.tsx / useDay.ts / styles.css
-        ├── components/       # Layout、common(Modal/Pill/Lightbox…)、DemoReport
-        └── pages/           # Login / Dashboard / Script / Board / Takes / Exceptions / Review / Simulation
+        ├── components/       # Layout、common(Modal/Pill/Lightbox…)、DemoReport、AdrDemoReport
+        └── pages/           # Login / Dashboard / Script / Board / Takes / Exceptions / Review / Adr / Simulation
 ```
 
-## 十、设计边界
+## 十一、设计边界
 
 - 本系统是**片场连续性管理与核对工具**，不连接任何摄影机/采集设备；“开拍/停机”是场记在系统中的条次登记动作。
+- 台词补录以**本地文本 + 整数毫秒时长**模拟录音，不接真实音频；系统不提供变速/截词能力，
+  时长超窗只能导演批准改画面窗口或重录。
 - 数据库为开发/演示用 SQLite（本地文件），账号体系为本地 token，不应用于生产多租户部署；
   `ccdev` PostgreSQL/Redis 为题目环境预装服务，本任务按需求选用 SQLite，未使用它们。
 - 所有演示数据均为虚构；SVG 示意图为程序生成的占位美术，用于连续性对照，不替代现场照片。

@@ -17,8 +17,8 @@ from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal
 from .models import User
-from .routers import auth, board, demo, meta, takes
-from .seed import init_db, seed_all
+from .routers import adr, auth, board, demo, meta, takes
+from .seed import ensure_seed_users, init_db, seed_all
 
 app = FastAPI(
     title="片场连续性工作系统 API",
@@ -42,6 +42,7 @@ app.include_router(meta.router)
 app.include_router(board.router)
 app.include_router(takes.router)
 app.include_router(demo.router)
+app.include_router(adr.router)
 
 
 @app.get("/api/health", tags=["meta"])
@@ -62,7 +63,10 @@ def _startup_seed() -> None:
         with SessionLocal() as db:
             if not db.scalar(select(User).where(User.username == "ad")):
                 seed_all(db)
-                db.commit()
+            else:
+                # 老库升级：幂等补齐新增的演示账号（演员/录音师/剪辑师）
+                ensure_seed_users(db)
+            db.commit()
 
 
 # ---------------- 前端静态托管（生产/Docker 单端口） ----------------

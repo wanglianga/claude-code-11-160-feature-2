@@ -27,28 +27,34 @@ DEMO_PASSWORD = "123456"
 DEMO_DATE = "2026-12-06"
 
 
-def _user(db: Session, username: str, display_name: str, role: str, dept: str | None) -> User:
-    salt, pw_hash = hash_password(DEMO_PASSWORD)
-    u = User(
-        username=username, display_name=display_name, role=role, dept=dept,
-        password_salt=salt, password_hash=pw_hash,
-    )
-    db.add(u)
-    return u
+USER_SPECS = [
+    ("ad", "林溪", "ad", None, "导演助理：编场、编镜头、协调各部门、建补录任务"),
+    ("director", "陈默", "director", None, "导演：批准有限连续性例外、批准补录替换范围/改词/改画面窗口"),
+    ("script", "夏小场", "script", "场记", "场记：开停机、实际表演/可用范围/偏差、复核"),
+    ("wardrobe", "阿绣", "wardrobe", "服装", "服装造型：衣装与角色造型状态确认"),
+    ("props1", "老周", "props", "道具", "道具组长：道具布置与变化登记"),
+    ("props2", "小吴", "props", "道具", "道具员：道具布置（可与组长给出相反确认）"),
+    ("actor1", "周奕", "actor", "演员", "演员：饰 周远；按指派逐句提交补录实录"),
+    ("actor2", "苏晚", "actor", "演员", "演员：饰 林岚、阿梅两角（同演员两角色演示）"),
+    ("sound", "老贺", "sound", "录音", "录音师：核查每句实录的字句、时长与前后接词"),
+    ("editor1", "祁一", "editor", "剪辑", "剪辑师：确认可用时长区间、完整试听、选用交接"),
+    ("editor2", "祁二", "editor", "剪辑", "剪辑师：与祁一并行选用（冲突演示）"),
+]
 
 
 def seed_users(db: Session) -> dict[str, User]:
-    specs = [
-        ("ad", "林溪", "ad", None, "导演助理：编场、编镜头、协调各部门"),
-        ("director", "陈默", "director", None, "导演：批准有限连续性例外"),
-        ("script", "夏小场", "script", "场记", "场记：开停机、实际表演/可用范围/偏差、复核"),
-        ("wardrobe", "阿绣", "wardrobe", "服装", "服装造型：衣装与角色造型状态确认"),
-        ("props1", "老周", "props", "道具", "道具组长：道具布置与变化登记"),
-        ("props2", "小吴", "props", "道具", "道具员：道具布置（可与组长给出相反确认）"),
-    ]
+    """幂等补齐演示账号：已存在的用户名跳过（老库升级也能拿到新角色账号）。"""
     users: dict[str, User] = {}
-    for username, name, role, dept, _desc in specs:
-        users[username] = _user(db, username, name, role, dept)
+    for username, name, role, dept, _desc in USER_SPECS:
+        u = db.scalar(select(User).where(User.username == username))
+        if u is None:
+            salt, pw_hash = hash_password(DEMO_PASSWORD)
+            u = User(
+                username=username, display_name=name, role=role, dept=dept,
+                password_salt=salt, password_hash=pw_hash,
+            )
+            db.add(u)
+        users[username] = u
     db.flush()
     return users
 
@@ -408,12 +414,17 @@ def init_db() -> None:
 
 
 def seed_all(db: Session) -> dict:
-    """在已有空库上写入种子（若账号已存在则跳过）。"""
+    """在已有空库上写入种子（若剧本已存在则只补齐账号）。"""
     existing = db.scalar(select(User).where(User.username == "ad"))
     if existing:
         return {"already": True}
     seed_users(db)
     return seed_script(db)
+
+
+def ensure_seed_users(db: Session) -> None:
+    """启动时幂等补齐演示账号（老库升级后也能登录新增的补录角色）。"""
+    seed_users(db)
 
 
 # 重置时保留账号与登录 token：一键演示/重置后当前登录会话不失效，可继续操作。
